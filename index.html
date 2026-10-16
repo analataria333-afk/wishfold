@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f5ef">
+  <meta name="description" content="A little paper, a lot of feeling. Make, save, and download personal greeting cards with Wishfold.">
+  <title>Wishfold — A little paper, a lot of feeling</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23284cd7'/%3E%3Cpath d='m10 10 10-3 10 3v21l-10 3-10-3V10Zm10-3v27M10 10l10 4 10-4' fill='none' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Wishfold navigation">
+      <a class="brand" href="#studio" aria-label="Wishfold home">
+        <span class="brand-mark" aria-hidden="true"><svg width="25" height="28" viewBox="0 0 25 28" fill="none"><path d="M3 5.5 12.5 2 22 5.5V23l-9.5 3L3 23V5.5Z" stroke="currentColor" stroke-width="1.5"/><path d="M12.5 2v24M3 5.5l9.5 4 9.5-4" stroke="currentColor" stroke-width="1.5"/></svg></span>
+        <span class="brand-name">wishfold<span class="brand-dot">.</span></span>
+      </a>
+      <p class="sidebar-label">YOUR LITTLE PAPER STUDIO</p>
+      <nav class="side-nav">
+        <a class="nav-item" href="#studio" aria-current="page"><span class="nav-icon" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Card studio</a>
+        <a class="nav-item" href="#saved"><span class="nav-icon" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4-7 4V4.5Z"/></svg></span>My saved cards<span class="nav-count" id="saved-count">0</span></a>
+      </nav>
+      <div class="sidebar-note"><span class="note-icon" aria-hidden="true">✳</span><p>Small gestures.<br>Big feelings.</p><span>A few words can make<br>someone’s whole day.</span></div>
+      <div class="sidebar-bottom"><span class="privacy-dot" aria-hidden="true"></span>Your own little corner</div>
+    </aside>
+
+    <main class="main-content" id="main-content" tabindex="-1">
+      <header class="topbar"><span class="breadcrumb">Your personal card studio</span><div class="topbar-right"><span class="local-badge"><span aria-hidden="true">◉</span> Saved on this device</span><span class="avatar" aria-label="Personal space">A</span></div></header>
+
+      <section id="studio-view" class="view" aria-labelledby="studio-title">
+        <div class="page-intro"><div><p class="eyebrow">A LITTLE PAPER. A LOT OF FEELING.</p><h1 id="studio-title" tabindex="-1">Make someone’s<br>day, <em>beautifully.</em></h1><p class="intro-copy">For the big moments, the small wins, and the just-becauses.<br class="desktop-break"> A card that feels a little more like you.</p></div><div class="intro-actions"><button class="button primary" data-create><span aria-hidden="true">＋</span> Create a card</button><span class="intro-note">A thoughtful thing starts here <span aria-hidden="true">↗</span></span></div></div>
+        <section class="gallery-section" aria-labelledby="gallery-title"><div class="section-heading gallery-heading"><div><p class="section-kicker">THE DESIGN COLLECTION</p><h2 id="gallery-title">A little something for every feeling.</h2></div><span class="section-subtitle">6 designs. Endless ways to make them yours.</span></div><div class="filter-bar" aria-label="Filter designs by occasion"></div><div class="design-grid" id="design-grid"></div></section>
+        <section class="collection-section" aria-labelledby="collection-title"><div class="section-heading"><div><p class="section-kicker">MADE WITH A LITTLE LOVE</p><h2 id="collection-title">Your little collection</h2></div><a class="text-button" href="#saved" id="view-all-link" hidden>View all cards <span aria-hidden="true">↗</span></a></div><div id="home-saved"></div></section>
+        <footer class="studio-footer"><span>Thoughtful never goes out of style.</span><span>Made personal. Made by you. <span aria-hidden="true">✳</span></span></footer>
+      </section>
+
+      <section id="saved-view" class="view" aria-labelledby="saved-title" hidden><div class="page-intro"><div><p class="eyebrow">YOUR WORDS, KEPT CLOSE</p><h1 id="saved-title" tabindex="-1">A collection of<br><em>good feelings.</em></h1><p class="intro-copy">Your saved cards, ready for another little touch.</p></div><div class="intro-actions"><button class="button primary" data-create><span aria-hidden="true">＋</span> Create a card</button></div></div><div class="storage-note">Cards are saved in this browser on this device. Download a PNG to keep a finished copy.</div><div id="all-saved"></div></section>
+
+      <section id="editor-view" class="view" aria-labelledby="editor-title" hidden>
+        <div class="editor-top"><div><button type="button" class="back-button" id="back-button"><span aria-hidden="true">←</span> Back to studio</button><div class="editor-heading"><h1 id="editor-title" tabindex="-1">Make it <em>yours.</em></h1><span id="save-status" class="status-pill" role="status">New card</span></div></div><div class="editor-actions"><button type="button" class="button secondary" id="save-button"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 3h12l4 4v14H3V3h2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg>Save draft</button><button type="button" class="button primary" id="download-button"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download PNG</button></div></div>
+        <div class="editor-layout">
+          <form id="card-form" class="editor-panel" novalidate><div class="panel-heading"><h2>The little details</h2><p class="panel-caption">Your words are what make it special.</p></div>
+            <div class="field"><label for="occasion">The occasion</label><select id="occasion" name="occasion"></select></div>
+            <fieldset class="field design-field"><legend>Choose a design</legend><div class="design-picker" id="design-picker"></div><span class="field-help" id="chosen-design"></span></fieldset>
+            <div class="field"><label for="recipient">To <span class="label-hint">the lucky one</span></label><input id="recipient" name="recipient" autocomplete="off" maxlength="60" placeholder="e.g. Olivia" aria-describedby="recipient-error"><span class="field-error" id="recipient-error" hidden></span></div>
+            <div class="field"><label for="greeting">Your greeting</label><input id="greeting" name="greeting" maxlength="80" placeholder="e.g. Happy birthday!" aria-describedby="greeting-error"><span class="field-error" id="greeting-error" hidden></span></div>
+            <div class="field"><label for="message">A personal message <span class="label-hint">optional</span></label><textarea id="message" name="message" rows="5" maxlength="650" placeholder="A memory, a wish, a little love…" aria-describedby="message-count message-help"></textarea><div class="message-meta"><span id="message-help">A few words go a long way.</span><span id="message-count">0 / 650</span></div></div>
+            <div class="field"><label for="sender">From <span class="label-hint">with love</span></label><input id="sender" name="sender" autocomplete="name" maxlength="60" placeholder="Your name" aria-describedby="sender-error"><span class="field-error" id="sender-error" hidden></span></div>
+            <p class="form-note"><span aria-hidden="true">✧</span> Take your time. Unfinished cards can be saved as drafts.</p>
+          </form>
+          <div class="preview-panel"><div class="preview-toolbar"><span class="preview-label"><span class="live-dot" aria-hidden="true"></span> YOUR CARD, COMING TO LIFE</span><span>4 : 5</span></div><div class="preview-stage"><canvas id="preview-canvas" width="1800" height="2250" role="img" aria-label="Your personalized card preview"></canvas></div><p class="preview-caption">A little preview of a very good feeling.</p><p class="export-note">Your download includes all your words · 1800 × 2250 px PNG</p></div>
+        </div>
+      </section>
+      <noscript><p class="storage-note">Please enable JavaScript to personalize, save, and download your cards.</p></noscript>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-description"><div class="dialog-content"><span class="dialog-symbol" aria-hidden="true">✧</span><h2 id="confirm-title">Keep those good words?</h2><p id="confirm-description">You have unsaved changes. Save your draft before you go, or discard this round of edits.</p><div class="dialog-actions"><button type="button" class="button primary" id="save-leave">Save &amp; leave</button><button type="button" class="button secondary" id="keep-editing">Keep editing</button><button type="button" class="text-button" id="discard-changes">Discard changes</button></div></div></dialog>
+
+<script src="script.js"></script>
+</body>
+</html>
