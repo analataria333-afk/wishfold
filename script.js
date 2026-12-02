@@ -1,265 +1,492 @@
-(() => {
-  'use strict';
-  const $ = selector => document.querySelector(selector);
-  const STORAGE_KEY = 'wishfold.cards.v1';
-  const RECOVERY_KEY = 'wishfold.recovery.v1';
-  const occasions = [ ['birthday', 'Birthday'], ['congratulations', 'Congratulations'], ['thank-you', 'Thank you'], ['wedding', 'Wedding'], ['love', 'Love'], ['just-because', 'Just because'] ];
-  const designs = [
-    { id: 'sunshine', name: 'Another trip around the sun', occasion: 'birthday', greeting: 'Happy birthday!', message: 'Here’s to more laughter, a little adventure, and all the lovely things waiting for you.', bg: '#f8d957', ink: '#293eac', accent: '#ec7299', frame: '#f1e9db', colors: ['#f8d957','#ec7299','#293eac'] },
-    { id: 'wonderful', name: 'On to wonderful things', occasion: 'congratulations', greeting: 'Look at you go!', message: 'You did the thing. And I couldn’t be happier for you. Here’s to everything that comes next.', bg: '#2b4bce', ink: '#fff2b2', accent: '#c2dc80', frame: '#e7eaf0', colors: ['#2b4bce','#c2dc80','#fff2b2'] },
-    { id: 'bloom', name: 'Thanks a bunch', occasion: 'thank-you', greeting: 'Thanks a bunch.', message: 'For your kindness, your time, and all the little things you do. It means more than you know.', bg: '#e4d9ee', ink: '#673b73', accent: '#f07537', frame: '#eee7ed', colors: ['#e4d9ee','#f07537','#673b73'] },
-    { id: 'everafter', name: 'A beautiful beginning', occasion: 'wedding', greeting: 'To a beautiful beginning.', message: 'May your days be full of little adventures, big dreams, and a love that keeps on growing.', bg: '#edf0e2', ink: '#405b43', accent: '#c5a665', frame: '#e5e9df', colors: ['#edf0e2','#405b43','#c5a665'] },
-    { id: 'always', name: 'You, always', occasion: 'love', greeting: 'You, always.', message: 'My favorite person. My favorite place to be. So lucky I get to do this life with you.', bg: '#f6a08f', ink: '#982b38', accent: '#e44d58', frame: '#f3e2dd', colors: ['#f6a08f','#e44d58','#982b38'] },
-    { id: 'hello', name: 'Just a little hello', occasion: 'just-because', greeting: 'Just a little hello.', message: 'No special occasion. Just a small reminder that you’re on my mind, and I’m glad you’re in my life.', bg: '#c5dded', ink: '#234d85', accent: '#f2783d', frame: '#e4ebed', colors: ['#c5dded','#f2783d','#234d85'] }
-  ];
-  const defaultCard = design => ({ id: null, design: design.id, occasion: design.occasion, recipient: '', greeting: design.greeting, message: '', sender: '', updatedAt: null });
-  let cards = [], current = null, baseline = '', dirty = false, activeView = 'studio', pendingAction = null, filter = 'all', toastTimer, exportBusy = false, storageProblem = false;
-  const fields = ['occasion','recipient','greeting','message','sender'];
-  const designById = id => designs.find(design => design.id === id) || designs[0];
-  const occasionLabel = id => occasions.find(item => item[0] === id)?.[1] || 'A little note';
-  const snapshot = card => JSON.stringify([card.design, card.occasion, card.recipient, card.greeting, card.message, card.sender]);
-  const makeId = () => window.crypto?.randomUUID ? crypto.randomUUID() : 'card-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-  const validCard = card => card && typeof card === 'object' && typeof card.id === 'string' && card.id.length < 120 && designs.some(d => d.id === card.design) && occasions.some(o => o[0] === card.occasion) && ['recipient','greeting','message','sender'].every(key => typeof card[key] === 'string' && card[key].length <= (key === 'message' ? 650 : key === 'greeting' ? 80 : 60)) && typeof card.updatedAt === 'string' && Number.isFinite(Date.parse(card.updatedAt));
-  function notify(message, error = false) {
-    clearTimeout(toastTimer); const toast = $('#toast'); toast.textContent = message; toast.classList.toggle('is-error', error); toast.hidden = false;
-    if (error && $('#confirm-dialog').open) $('#confirm-description').textContent = message;
-    toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
-  }
-  function loadCards() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY); if (!raw) return;
-      const parsed = JSON.parse(raw); if (!Array.isArray(parsed) || !parsed.every(validCard)) throw new Error('invalid');
-      cards = parsed.sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-    } catch (error) { storageProblem = true; notify('Saved cards could not be read. Browser storage may be unavailable. Downloads still work.', true); }
-  }
-  function rememberEdits() {
-    if (!current) return;
-    try {
-      if (dirty) localStorage.setItem(RECOVERY_KEY, JSON.stringify({ card: current, baseline }));
-      else localStorage.removeItem(RECOVERY_KEY);
-    } catch (error) { /* Save explicitly reports storage errors; the navigation guard remains active. */ }
-  }
-  function updateStatus() {
-    $('#save-status').textContent = dirty ? 'Unsaved changes' : current?.id ? 'Draft saved' : 'New card';
-    $('#save-status').classList.toggle('is-unsaved', dirty);
-  }
-  function renderPreview() {
-    drawCard($('#preview-canvas'), current);
-    const description = [occasionLabel(current.occasion) + ' card', current.recipient && 'To ' + current.recipient, current.greeting, current.message, current.sender && 'From ' + current.sender].filter(Boolean).join('. ');
-    $('#preview-canvas').setAttribute('aria-label', description);
-    $('#message-count').textContent = current.message.length + ' / 650';
-    $('#chosen-design').textContent = designById(current.design).name;
-    document.querySelectorAll('.design-option').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.design === current.design)));
-    updateStatus();
-  }
-  function readForm() {
-    fields.forEach(key => { current[key] = $('#' + key).value; }); dirty = snapshot(current) !== baseline; renderPreview(); rememberEdits();
-  }
-  function clearErrors() { ['recipient','greeting','sender'].forEach(key => { $('#' + key).removeAttribute('aria-invalid'); $('#' + key + '-error').hidden = true; }); }
-  function populateForm() { fields.forEach(key => { $('#' + key).value = current[key]; }); clearErrors(); renderPreview(); }
-  function setView(view) {
-    activeView = view;
-    ['studio','saved','editor'].forEach(name => { $('#' + name + '-view').hidden = name !== view; });
-    document.querySelectorAll('.side-nav .nav-item').forEach(link => { if (link.hash === '#' + view) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); });
-    if (view !== 'editor') renderSaved();
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    $('#' + view + '-title').focus({ preventScroll: true });
-  }
-  function guard(action) {
-    if (activeView !== 'editor' || !dirty) { action(); return; }
-    pendingAction = action; $('#confirm-description').textContent = 'You have unsaved changes. Save your draft before you go, or discard this round of edits.'; $('#confirm-dialog').showModal(); $('#keep-editing').focus();
-  }
-  function openCard(designId, savedCard) {
-    guard(() => {
-      current = savedCard ? { ...savedCard } : defaultCard(designById(designId));
-      baseline = snapshot(current); dirty = false; rememberEdits(); populateForm(); setView('editor');
-    });
-  }
-  function saveCard(showToast = true) {
-    if (!current) return false;
-    const saved = { ...current, id: current.id || makeId(), updatedAt: new Date().toISOString() };
-    const nextCards = [saved, ...cards.filter(card => card.id !== saved.id)];
-    try {
-      if (storageProblem) { notify('Browser storage is unavailable or contains unreadable cards. Download a PNG to keep this card.', true); return false; }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextCards));
-      cards = nextCards; current = { ...saved }; baseline = snapshot(current); dirty = false; rememberEdits(); updateStatus(); renderSaved();
-      if (showToast) notify('A little thought, safely saved. Your draft is ready whenever you are.');
-      return true;
-    } catch (error) { notify('Your draft could not be saved. Browser storage may be full or disabled. Your edits are still here.', true); return false; }
-  }
-  function validateExport() {
-    clearErrors(); let firstInvalid;
-    ['recipient','greeting','sender'].forEach(key => {
-      if (!current[key].trim()) {
-        const input = $('#' + key); input.setAttribute('aria-invalid','true');
-        const error = $('#' + key + '-error'); error.textContent = key === 'greeting' ? 'Add a greeting to finish your card.' : key === 'recipient' ? 'Who is this lovely card for?' : 'Add your name so they know who it’s from.'; error.hidden = false;
-        if (!firstInvalid) firstInvalid = input;
+// The designs and their default words. Keeping everything in this file for now.
+var designs = [
+  { name: 'Birthday bloom', occasion: 'Birthday', greeting: 'Happy birthday!', paper: '#f9e4d8', ink: '#a34037', accent: '#df8c72' },
+  { name: 'Golden moments', occasion: 'Congratulations', greeting: 'Look at you go!', paper: '#eff0d9', ink: '#526335', accent: '#d4a746' },
+  { name: 'A little gratitude', occasion: 'Thank you', greeting: 'Thank you, truly.', paper: '#eee4f1', ink: '#73557e', accent: '#b79bc2' },
+  { name: 'Better together', occasion: 'Wedding', greeting: 'A lifetime of love.', paper: '#f6eee1', ink: '#486175', accent: '#b6a078' },
+  { name: 'All my love', occasion: 'Love', greeting: 'You mean the world.', paper: '#f5dfdc', ink: '#a34750', accent: '#cd7b83' },
+  { name: 'Just a little hello', occasion: 'Just because', greeting: 'Thinking of you.', paper: '#e4eeea', ink: '#3f6c62', accent: '#8da98b' }
+];
+var savedCards = [];
+var storageKey = 'wishfold-cards';
+var selectedDesign = 0;
+var cardId = null;
+var currentView = 'studio';
+var savedVersion = '';
+var changed = false;
+var nextAction = null;
+var toastTimer;
+
+var form = document.getElementById('card-form');
+var occasion = document.getElementById('occasion');
+var recipient = document.getElementById('recipient');
+var greeting = document.getElementById('greeting');
+var message = document.getElementById('message');
+var sender = document.getElementById('sender');
+var preview = document.getElementById('preview-canvas');
+var statusText = document.getElementById('save-status');
+var dialog = document.getElementById('confirm-dialog');
+
+function toast(text, error) {
+  var box = document.getElementById('toast');
+  clearTimeout(toastTimer);
+  box.textContent = text;
+  box.dataset.type = error ? 'error' : 'success';
+  box.hidden = false;
+  toastTimer = setTimeout(function () { box.hidden = true; }, 4000);
+}
+
+function getCard() {
+  return {
+    design: selectedDesign,
+    occasion: occasion.value,
+    recipient: recipient.value,
+    greeting: greeting.value,
+    message: message.value,
+    sender: sender.value
+  };
+}
+
+// Split words that are too wide too, so a long name won't go off the card.
+function wrapWords(ctx, text, width) {
+  var paragraphs = text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').split('\n');
+  var lines = [];
+  for (var p = 0; p < paragraphs.length; p++) {
+    var words = paragraphs[p].split(/\s+/);
+    var line = '';
+    for (var w = 0; w < words.length; w++) {
+      var word = words[w];
+      if (ctx.measureText(line + ' ' + word).width > width && line) {
+        lines.push(line);
+        line = '';
       }
-    });
-    if (firstInvalid) { firstInvalid.focus(); notify('A few little details are missing. Check the highlighted fields.', true); return false; }
-    return true;
-  }
-  async function downloadCard() {
-    if (exportBusy || !validateExport()) return;
-    exportBusy = true; const button = $('#download-button'); button.disabled = true; const originalLabel = button.innerHTML; button.textContent = 'Preparing your PNG…';
-    try {
-      await document.fonts.ready;
-      renderPreview();
-      const blob = await new Promise((resolve, reject) => $('#preview-canvas').toBlob(value => value ? resolve(value) : reject(new Error('PNG unavailable')), 'image/png'));
-      const url = URL.createObjectURL(blob); const link = document.createElement('a');
-      const safeName = current.recipient.trim().normalize('NFKD').replace(/[^a-z0-9\u0400-\u04ff\u10a0-\u10ff]+/gi, '-').replace(/^-|-$/g, '').slice(0,60) || 'someone-special';
-      link.href = url; link.download = 'wishfold-' + current.occasion + '-for-' + safeName + '.png'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
-      notify('Your card is downloaded. A little good feeling, ready to share.');
-    } catch (error) { notify('The PNG could not be created. Please try downloading again.', true); }
-    finally { exportBusy = false; button.disabled = false; button.innerHTML = originalLabel; }
-  }
-  function emptyState(container) {
-    const empty = document.createElement('div'); empty.className = 'empty-state';
-    empty.innerHTML = '<div class="empty-illustration" aria-hidden="true"><span>♡</span></div><div class="empty-copy"><h3>A little space for your thoughtful things.</h3><p>Save your first card and it’ll be waiting right here.</p></div><button type="button" class="text-button">Make your first card <span aria-hidden="true">↗</span></button>';
-    empty.querySelector('button').addEventListener('click', () => openCard('sunshine')); container.append(empty);
-  }
-  function renderSaved() {
-    $('#saved-count').textContent = cards.length; $('#view-all-link').hidden = cards.length === 0;
-    [ ['#home-saved', cards.slice(0,3)], ['#all-saved', cards] ].forEach(([selector, items]) => {
-      const container = $(selector); container.replaceChildren();
-      if (!items.length) { emptyState(container); return; }
-      const grid = document.createElement('div'); grid.className = 'saved-grid';
-      items.forEach(card => {
-        const article = document.createElement('article'); article.className = 'saved-card';
-        const open = document.createElement('button'); open.type = 'button'; open.className = 'saved-art'; open.style.background = designById(card.design).frame;
-        open.setAttribute('aria-label', 'Edit ' + (card.greeting || 'Untitled card') + (card.recipient ? ' for ' + card.recipient : ''));
-        const canvas = document.createElement('canvas'); canvas.width = 600; canvas.height = 750; canvas.setAttribute('aria-hidden','true'); drawCard(canvas, card); open.append(canvas); open.addEventListener('click', () => openCard(card.design, card));
-        const meta = document.createElement('div'); meta.className = 'saved-meta';
-        const title = document.createElement('h3'); title.textContent = card.recipient ? 'For ' + card.recipient : 'Your unfinished little note';
-        const date = document.createElement('p'); date.className = 'saved-date'; date.textContent = occasionLabel(card.occasion) + ' · Saved ' + new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(card.updatedAt));
-        const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'text-button'; edit.textContent = 'Continue editing ↗'; edit.addEventListener('click', () => openCard(card.design, card));
-        meta.append(title,date,edit); article.append(open,meta); grid.append(article);
-      }); container.append(grid);
-    });
-  }
-  function renderGallery() {
-    const grid = $('#design-grid'); grid.replaceChildren();
-    designs.filter(design => filter === 'all' || design.occasion === filter).forEach(design => {
-      const article = document.createElement('article'); article.className = 'design-tile';
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'design-select'; button.setAttribute('aria-label', 'Personalize ' + design.name + ', ' + occasionLabel(design.occasion));
-      const art = document.createElement('div'); art.className = 'art-frame'; art.style.backgroundColor = design.frame;
-      const canvas = document.createElement('canvas'); canvas.className = 'card-art'; canvas.width = 600; canvas.height = 750; canvas.setAttribute('aria-hidden','true');
-      drawCard(canvas, { ...defaultCard(design), recipient: 'Someone wonderful', message: '', sender: 'With love' }, true); art.append(canvas);
-      const meta = document.createElement('div'); meta.className = 'design-meta';
-      const row = document.createElement('div'); row.className = 'design-title-row';
-      const title = document.createElement('h3'); title.textContent = design.name;
-      const arrow = document.createElement('span'); arrow.className = 'design-arrow'; arrow.setAttribute('aria-hidden','true'); arrow.textContent = '↗'; row.append(title,arrow);
-      const occasion = document.createElement('p'); occasion.className = 'design-occasion'; occasion.textContent = occasionLabel(design.occasion);
-      const dots = document.createElement('span'); dots.className = 'color-dots'; dots.setAttribute('aria-hidden','true'); design.colors.forEach(color => { const dot = document.createElement('i'); dot.style.backgroundColor = color; dots.append(dot); });
-      meta.append(row,occasion,dots); button.append(art,meta); button.addEventListener('click', () => openCard(design.id)); article.append(button); grid.append(article);
-    });
-  }
-  // Every preview, thumbnail, and download uses this same self-contained renderer.
-  // Coordinates are in a 1000 × 1250 paper space; exports are 1800 × 2250.
-  function drawCard(canvas, card, gallery = false) {
-    const ctx = canvas.getContext('2d'); const design = designById(card.design);
-    ctx.save(); ctx.scale(canvas.width / 1000, canvas.height / 1250);
-    ctx.fillStyle = design.bg; ctx.fillRect(0,0,1000,1250);
-    const ellipse = (x,y,rx,ry,color,rotation=0) => { ctx.save(); ctx.translate(x,y); ctx.rotate(rotation); ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(0,0,rx,ry,0,0,Math.PI*2); ctx.fill(); ctx.restore(); };
-    const line = (points,color,width=3) => {ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();};
-    const star = (x,y,r,color,points=8) => {ctx.fillStyle=color;ctx.beginPath();for(let i=0;i<points*2;i++){const a=i*Math.PI/points-Math.PI/2;const radius=i%2?r*.35:r;const px=x+Math.cos(a)*radius,py=y+Math.sin(a)*radius;i?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.closePath();ctx.fill();};
-    const heart = (x,y,size,color,rotation=0) => {ctx.save();ctx.translate(x,y);ctx.rotate(rotation);ctx.scale(size/100,size/100);ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,33);ctx.bezierCurveTo(-100,-25,-37,-82,0,-40);ctx.bezierCurveTo(37,-82,100,-25,0,33);ctx.fill();ctx.restore();};
-    const flower = (x,y,r,color,center,petals=7) => {for(let i=0;i<petals;i++){const a=i*2*Math.PI/petals;ellipse(x+Math.cos(a)*r*.58,y+Math.sin(a)*r*.58,r*.47,r*.26,color,a);}ellipse(x,y,r*.25,r*.25,center);};
-    const leaf = (x,y,r,rotation,color) => ellipse(x,y,r,r*.32,color,rotation);
-    if (design.id === 'sunshine') {
-      // Scalloped sunshine and a small row of hand-drawn candles.
-      for(let x=-30;x<1050;x+=100){ellipse(x,0,70,62,'#ec7299');ellipse(x,1250,70,62,'#ec7299');}
-      star(150,190,38,design.ink);star(850,210,25,design.ink);star(100,780,22,'#e77355');star(900,700,34,'#e77355');
-      [[370,1150,-.08],[500,1135,.04],[630,1150,.09]].forEach(([x,y,angle],i)=>{ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.fillStyle=i===1?'#ec7299':design.ink;ctx.fillRect(-18,-60,36,105);ctx.strokeStyle='#fff1b8';ctx.lineWidth=5;for(let j=-55;j<40;j+=20){ctx.beginPath();ctx.moveTo(-18,j);ctx.lineTo(18,j+16);ctx.stroke();}line([[0,-65],[0,-79]],design.ink,3);ellipse(0,-97,10,20,'#ee794a',.15);ctx.restore();});
-    } else if (design.id === 'wonderful') {
-      ctx.fillStyle='#c2dc80';ctx.beginPath();ctx.moveTo(0,0);for(let x=0;x<=1000;x+=20)ctx.lineTo(x,85+Math.sin(x/70)*25);ctx.lineTo(1000,0);ctx.fill();
-      ctx.beginPath();ctx.moveTo(0,1250);for(let x=0;x<=1000;x+=20)ctx.lineTo(x,1160+Math.sin(x/70)*25);ctx.lineTo(1000,1250);ctx.fill();
-      star(180,210,75,'#fff2b2',12);star(820,1120,78,'#c2dc80',12);star(880,300,25,'#f7a5c2');star(105,900,27,'#f7a5c2');
-      line([[60,540],[90,580],[60,620],[90,660]],'#c2dc80',9);line([[920,670],[950,710],[920,750],[950,790]],'#c2dc80',9);
-      [[710,170],[300,1080],[900,945]].forEach(([x,y])=>ellipse(x,y,9,9,'#f7a5c2'));
-    } else if (design.id === 'bloom') {
-      [[80,1160,150,-.4],[220,1255,120,.3],[920,1200,145,-.1]].forEach(([x,y,r,a])=>{line([[x,y],[x+Math.sin(a)*80,1250]],'#56744d',8);leaf(x+40,y+100,55,-.5,'#56744d');flower(x,y,r,'#f07537','#673b73',7);});
-      flower(820,100,95,'#f6a8c5','#e77a39',6);flower(160,170,52,'#673b73','#f8cb67',6);
-      star(90,630,20,'#f07537');star(880,780,24,'#673b73');
-    } else if (design.id === 'everafter') {
-      ctx.strokeStyle='#c5a665';ctx.lineWidth=2;ctx.strokeRect(49,49,902,1152);ctx.strokeRect(62,62,876,1126);
-      const branch=(flip)=>{ctx.save();if(flip){ctx.translate(1000,1250);ctx.rotate(Math.PI);}ctx.strokeStyle='#648264';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(110,320);ctx.bezierCurveTo(80,165,180,80,380,110);ctx.stroke();[[120,260,-1],[125,205,-.1],[160,155,-.9],[205,125,-.1],[265,113,-.7],[325,110,.2]].forEach(([x,y,a],i)=>{leaf(x+(i%2?20:-10),y,40,a,'#648264');});flower(170,115,38,'#faf6e9','#c5a665',6);ctx.restore();};branch(false);branch(true);
-      ellipse(470,186,34,34,'#c5a665');ellipse(470,186,28,28,design.bg);ellipse(520,186,34,34,'#c5a665');ellipse(520,186,28,28,design.bg);
-    } else if (design.id === 'always') {
-      ctx.strokeStyle='#cf5258';ctx.lineWidth=3;ctx.strokeRect(48,48,904,1154);
-      heart(175,175,115,'#e44d58',-.25);heart(840,1090,135,'#e44d58',.25);heart(810,170,50,'#fff0d2',.22);heart(165,1070,50,'#fff0d2',-.25);
-      star(880,500,25,'#fff0d2',4);star(110,670,21,'#fff0d2',4);
-      ctx.strokeStyle=design.ink;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(380,1110);ctx.bezierCurveTo(450,1075,530,1145,610,1100);ctx.stroke();
-    } else {
-      // Three orange tulips, like a tiny bouquet dropped through the letterbox.
-      ctx.fillStyle='#f5edcf';ctx.fillRect(0,0,1000,40);ctx.fillRect(0,1210,1000,40);
-      [[300,1160,-.2],[500,1115,.05],[690,1155,.2]].forEach(([x,y,a])=>{ctx.save();ctx.translate(x,y);ctx.rotate(a);line([[0,0],[0,170]],'#486a50',7);leaf(-27,95,53,.75,'#486a50');leaf(27,130,50,-.75,'#486a50');ctx.fillStyle='#f2783d';ctx.beginPath();ctx.moveTo(-58,-55);ctx.quadraticCurveTo(-72,40,0,40);ctx.quadraticCurveTo(72,40,58,-55);ctx.lineTo(24,-23);ctx.lineTo(0,-65);ctx.lineTo(-24,-23);ctx.closePath();ctx.fill();ctx.restore();});
-      star(175,190,35,'#f2783d',4);star(840,240,22,design.ink,4);line([[410,160],[460,125],[510,160],[560,125],[610,160]],design.ink,4);
+      var letters = Array.from(word);
+      for (var c = 0; c < letters.length; c++) {
+        if (ctx.measureText(line + letters[c]).width > width && line) {
+          lines.push(line);
+          line = '';
+        }
+        line += letters[c];
+      }
+      if (w < words.length - 1 && line) line += ' ';
     }
-    // A quiet paper texture, drawn locally without any external images or fonts.
-    ctx.fillStyle=design.ink;ctx.globalAlpha=.045;let seed=29;for(let i=0;i<900;i++){seed=(seed*16807)%2147483647;const x=seed%1000;seed=(seed*16807)%2147483647;ctx.fillRect(x,seed%1250,1.2,1.2);}ctx.globalAlpha=1;
-    ctx.fillStyle=design.ink;ctx.textAlign='center';ctx.textBaseline='top';
-    const font=(size,serif=false,italic=false)=> `${italic?'italic ':''}${serif?'400':'500'} ${size}px ${serif?'Georgia, "Times New Roman", serif':'Arial, sans-serif'}`;
-    const wrap=(text,maxWidth)=>{
-      const lines=[];
-      text.split('\n').forEach(paragraph=>{
-        if (!paragraph.trim()){lines.push('');return;}
-        let lineText='';
-        paragraph.trim().split(/\s+/u).forEach(word=>{
-          if(ctx.measureText(word).width>maxWidth){
-            if(lineText){lines.push(lineText);lineText='';}
-            for(const character of Array.from(word)){if(ctx.measureText(lineText+character).width>maxWidth && lineText){lines.push(lineText);lineText=character;}else lineText+=character;}
-          } else if(ctx.measureText(lineText?lineText+' '+word:word).width>maxWidth){lines.push(lineText);lineText=word;}
-          else lineText+=(lineText?' ':'')+word;
-        });
-        if(lineText)lines.push(lineText);
-      });return lines;
-    };
-    const block=(text,top,height,maxSize,minSize,width,serif=false,italic=false)=>{
-      if(!text)return;
-      // Keep even line-break-heavy messages inside their allotted space.
-      // If needed, reflow line breaks as spaces without removing any words.
-      let size=maxSize, lines=[];do{ctx.font=font(size,serif,italic);lines=wrap(text,width);if(lines.length*size*1.22<=height)break;size-=1;}while(size>minSize);
-      ctx.font=font(size,serif,italic);lines=wrap(text,width);
-      if(lines.length*size*1.22>height){text=text.replace(/\s+/gu,' ').trim();size=maxSize;ctx.font=font(size,serif,italic);lines=wrap(text,width);}
-      while(lines.length*size*1.22>height && size>10){size-=1;ctx.font=font(size,serif,italic);lines=wrap(text,width);}
-      const step=size*1.22; const start=top+(height-lines.length*step)/2;
-      lines.forEach((text,i)=>ctx.fillText(text,500,start+i*step));
-    };
-    const recipient=gallery?'':card.recipient.trim();
-    if(recipient)block('To '+recipient,245,75,27,18,700,false);
-    block(card.greeting.trim() || 'Your lovely words here',gallery?320:335,gallery?470:240,gallery?112:92,36,740,true,design.id==='everafter');
-    if(!gallery){
-      const message=card.message.trim();
-      if(message)block(message,600,350,34,16,725,true);
-      else { ctx.globalAlpha=.6;line([[460,680],[540,680]],design.ink,2);ctx.globalAlpha=1; }
-      if(card.sender.trim())block('From '+card.sender.trim(),965,65,27,18,680,true,true);
-    } else {
-      ctx.font=font(18);ctx.fillText('A LITTLE SOMETHING, JUST FOR YOU',500,825);
-    }
-    ctx.restore();
+    lines.push(line.trim());
   }
-  occasions.forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;$('#occasion').append(option);});
-  [ ['all','All occasions'], ...occasions ].forEach(([value,label])=>{const button=document.createElement('button');button.type='button';button.className='filter-chip';button.textContent=label;button.setAttribute('aria-pressed',String(value===filter));button.addEventListener('click',()=>{filter=value;document.querySelectorAll('.filter-chip').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));renderGallery();});$('.filter-bar').append(button);});
-  designs.forEach(design=>{const button=document.createElement('button');button.type='button';button.className='design-option';button.dataset.design=design.id;button.setAttribute('aria-label',design.name);button.title=design.name;button.setAttribute('aria-pressed','false');const swatch=document.createElement('span');swatch.className='design-swatch';swatch.style.backgroundColor=design.bg;swatch.style.color=design.ink;swatch.textContent=design.id==='always'?'♥':design.id==='bloom'?'✿':design.id==='everafter'?'❧':design.id==='wonderful'?'✷':design.id==='hello'?'✳':'☀';button.append(swatch);button.addEventListener('click',()=>{current.design=design.id;dirty=snapshot(current)!==baseline;renderPreview();rememberEdits();});$('#design-picker').append(button);});
-  document.querySelectorAll('[data-create]').forEach(button=>button.addEventListener('click',()=>openCard(designs.find(design=>design.occasion===filter)?.id || 'sunshine')));
-  document.querySelectorAll('a[href="#studio"],a[href="#saved"]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const destination=link.hash.slice(1);guard(()=>{dirty=false;rememberEdits();setView(destination);});}));
-  $('#back-button').addEventListener('click',()=>guard(()=>{dirty=false;rememberEdits();setView('studio');}));
-  $('#card-form').addEventListener('submit',event=>{event.preventDefault();saveCard();});
-  $('#card-form').addEventListener('input',event=>{if(fields.includes(event.target.id)){const error=$('#'+event.target.id+'-error');if(error&&event.target.value.trim()){event.target.removeAttribute('aria-invalid');error.hidden=true;}readForm();}});
-  $('#occasion').addEventListener('change',readForm);
-  $('#save-button').addEventListener('click',()=>saveCard());$('#download-button').addEventListener('click',downloadCard);
-  $('#keep-editing').addEventListener('click',()=>{pendingAction=null;$('#confirm-dialog').close();});
-  $('#confirm-dialog').addEventListener('cancel',()=>{pendingAction=null;});
-  $('#discard-changes').addEventListener('click',()=>{dirty=false;rememberEdits();$('#confirm-dialog').close();const action=pendingAction;pendingAction=null;action?.();});
-  $('#save-leave').addEventListener('click',()=>{if(saveCard()){ $('#confirm-dialog').close();const action=pendingAction;pendingAction=null;action?.(); }});
-  window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
-  document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'&&activeView==='editor'){event.preventDefault();saveCard();}});
-  loadCards();renderGallery();renderSaved();
+  return lines;
+}
+
+function cardText(ctx, text, top, height, size, font) {
+  var lines;
+  // Try smaller text until all the words fit in this part of the card.
+  do {
+    ctx.font = size + 'px ' + font;
+    lines = wrapWords(ctx, text, 460);
+    if (lines.length * size * 1.35 <= height) break;
+    size = size > 1 ? size - 1 : size / 2;
+  } while (size > 0);
+  var y = top + (height - lines.length * size * 1.35) / 2;
+  ctx.textBaseline = 'top';
+  for (var i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], 300, y + i * size * 1.35);
+  }
+}
+
+function drawCard(canvas, card) {
+  var d = designs[card.design];
+  var ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.scale(canvas.width / 600, canvas.height / 750);
+  ctx.fillStyle = d.paper;
+  ctx.fillRect(0, 0, 600, 750);
+  ctx.strokeStyle = d.accent;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(25, 25, 550, 700);
+  ctx.strokeRect(32, 32, 536, 686);
+  ctx.fillStyle = d.accent;
+  ctx.strokeStyle = d.ink;
+  ctx.lineWidth = 2;
+
+  // Different little drawings for each design.
+  if (card.design == 0 || card.design == 2) {
+    for (var f = 0; f < 3; f++) {
+      var x = 225 + f * 75;
+      var y = f == 1 ? 108 : 140;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + 20, 185, 300, 205);
+      ctx.stroke();
+      for (var petal = 0; petal < 8; petal++) {
+        var angle = petal * Math.PI / 4;
+        ctx.beginPath();
+        ctx.ellipse(x + Math.cos(angle) * 20, y + Math.sin(angle) * 20, 15, 9, angle, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = d.ink;
+      ctx.beginPath();
+      ctx.arc(x, y, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = d.accent;
+    }
+  } else if (card.design == 1) {
+    for (var ray = 0; ray < 16; ray++) {
+      var a = ray * Math.PI / 8;
+      ctx.beginPath();
+      ctx.moveTo(300 + Math.cos(a) * 50, 137 + Math.sin(a) * 50);
+      ctx.lineTo(300 + Math.cos(a) * 75, 137 + Math.sin(a) * 75);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(300, 137, 36, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (card.design == 3) {
+    ctx.beginPath();
+    ctx.arc(300, 142, 76, Math.PI, 0);
+    ctx.lineTo(376, 205);
+    ctx.moveTo(224, 142);
+    ctx.lineTo(224, 205);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(282, 151, 27, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(318, 151, 27, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (card.design == 4) {
+    ctx.beginPath();
+    ctx.moveTo(300, 195);
+    ctx.bezierCurveTo(168, 110, 265, 45, 300, 108);
+    ctx.bezierCurveTo(335, 45, 432, 110, 300, 195);
+    ctx.fill();
+  } else {
+    for (var stem = 0; stem < 3; stem++) {
+      var endX = 235 + stem * 65;
+      ctx.beginPath();
+      ctx.moveTo(300, 206);
+      ctx.quadraticCurveTo(endX, 140, endX, 75 + stem * 15);
+      ctx.stroke();
+      for (var leaf = 0; leaf < 4; leaf++) {
+        ctx.beginPath();
+        ctx.ellipse(endX + (leaf % 2 ? 12 : -12), 105 + leaf * 20, 19, 8, leaf % 2 ? -0.7 : 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  ctx.fillStyle = d.ink;
+  ctx.textAlign = 'center';
+  cardText(ctx, card.recipient.trim() ? 'To ' + card.recipient.trim() : 'To someone special', 222, 48, 18, 'Georgia');
+  cardText(ctx, card.greeting.trim() || d.greeting, 281, 105, 45, 'Georgia');
+  cardText(ctx, card.message.trim(), 408, 208, 23, 'Georgia');
+  cardText(ctx, card.sender.trim() ? 'With love, ' + card.sender.trim() : 'With love, you', 645, 45, 19, 'Georgia');
+  ctx.restore();
+}
+
+function showDesigns(filter) {
+  var grid = document.getElementById('design-grid');
+  grid.innerHTML = '';
+  for (var i = 0; i < designs.length; i++) {
+    if (filter != 'All occasions' && filter != designs[i].occasion) continue;
+    var tile = document.createElement('article');
+    tile.className = 'design-tile';
+    // These words come from the design list, not from the form.
+    tile.innerHTML = '<button type="button" class="design-select"><div class="art-frame"><canvas class="card-art" width="360" height="450" aria-hidden="true"></canvas></div><div class="design-meta"><div class="design-title-row"><h3>' + designs[i].name + '</h3><span class="design-arrow" aria-hidden="true">↗</span></div><p class="design-occasion">' + designs[i].occasion + '</p></div></button>';
+    var button = tile.querySelector('button');
+    button.dataset.design = i;
+    button.setAttribute('aria-label', 'Personalize ' + designs[i].name);
+    button.onclick = function () {
+      var number = Number(this.dataset.design);
+      askToLeave(function () { openEditor(number); });
+    };
+    drawCard(tile.querySelector('canvas'), { design: i, recipient: '', greeting: '', message: '', sender: '' });
+    grid.appendChild(tile);
+  }
+}
+
+function updateEditor() {
+  var card = getCard();
+  changed = JSON.stringify(card) != savedVersion;
+  statusText.textContent = changed ? 'Unsaved changes' : (cardId ? 'Draft saved' : 'New card');
+  statusText.classList.toggle('unsaved', changed);
+  document.getElementById('message-count').textContent = message.value.length + ' / 650';
+  document.getElementById('chosen-design').textContent = designs[selectedDesign].name;
+  var choices = document.querySelectorAll('.design-option');
+  for (var i = 0; i < choices.length; i++) choices[i].setAttribute('aria-pressed', i == selectedDesign ? 'true' : 'false');
+  preview.setAttribute('aria-label', (greeting.value || designs[selectedDesign].greeting) + (recipient.value ? ' — for ' + recipient.value : '') + (message.value ? '. ' + message.value : '') + (sender.value ? '. From ' + sender.value : ''));
+  drawCard(preview, card);
+}
+
+function chooseDesign(number) {
+  var oldGreeting = designs[selectedDesign].greeting;
+  selectedDesign = number;
+  occasion.value = designs[number].occasion;
+  if (!greeting.value.trim() || greeting.value == oldGreeting) greeting.value = designs[number].greeting;
+  updateEditor();
+}
+
+function showView(view, focus) {
+  currentView = view;
+  document.getElementById('studio-view').hidden = view != 'studio';
+  document.getElementById('saved-view').hidden = view != 'saved';
+  document.getElementById('editor-view').hidden = view != 'editor';
+  var links = document.querySelectorAll('.side-nav a');
+  for (var i = 0; i < links.length; i++) {
+    if (links[i].hash == '#' + view) links[i].setAttribute('aria-current', 'page');
+    else links[i].removeAttribute('aria-current');
+  }
+  if (location.hash != '#' + view) history.pushState(null, '', '#' + view);
+  if (focus) {
+    document.getElementById(view + '-title').focus();
+    window.scrollTo(0, 0);
+  }
+}
+
+function clearErrors() {
+  var fields = [recipient, greeting, sender];
+  for (var i = 0; i < fields.length; i++) {
+    fields[i].removeAttribute('aria-invalid');
+    document.getElementById(fields[i].id + '-error').hidden = true;
+  }
+}
+
+function openEditor(number, saved) {
+  selectedDesign = saved ? saved.design : number;
+  cardId = saved ? saved.id : null;
+  occasion.value = designs[selectedDesign].occasion;
+  recipient.value = saved ? saved.recipient : '';
+  greeting.value = saved ? saved.greeting : designs[selectedDesign].greeting;
+  message.value = saved ? saved.message : '';
+  sender.value = saved ? saved.sender : '';
+  clearErrors();
+  savedVersion = JSON.stringify(getCard());
+  updateEditor();
+  showView('editor', true);
+}
+
+function askToLeave(action) {
+  if (currentView == 'editor' && changed) {
+    nextAction = action;
+    dialog.showModal();
+    document.getElementById('keep-editing').focus();
+  } else {
+    action();
+  }
+}
+
+function leaveEditor() {
+  var action = nextAction;
+  nextAction = null;
+  dialog.close();
+  var oldCard = JSON.parse(savedVersion);
+  selectedDesign = oldCard.design;
+  occasion.value = oldCard.occasion;
+  recipient.value = oldCard.recipient;
+  greeting.value = oldCard.greeting;
+  message.value = oldCard.message;
+  sender.value = oldCard.sender;
+  clearErrors();
+  updateEditor();
+  if (action) action();
+}
+
+function saveCard() {
+  var card = getCard();
+  card.id = cardId || Date.now().toString() + '-' + Math.random().toString(16).slice(2, 7);
+  card.savedAt = new Date().toISOString();
+  var newList = savedCards.slice();
+  var found = false;
+  for (var i = 0; i < newList.length; i++) {
+    if (newList[i].id == card.id) {
+      newList[i] = card;
+      found = true;
+      break;
+    }
+  }
+  if (!found) newList.unshift(card);
   try {
-    const recovery=JSON.parse(localStorage.getItem(RECOVERY_KEY)||'null');
-    if(recovery && typeof recovery.baseline==='string' && validCard({...recovery.card,id:recovery.card?.id||'recovery',updatedAt:recovery.card?.updatedAt||new Date().toISOString()})){
-      current={...recovery.card};baseline=recovery.baseline;dirty=snapshot(current)!==baseline;populateForm();setView('editor');notify('Your unfinished words are right where you left them.');
+    localStorage.setItem(storageKey, JSON.stringify(newList));
+  } catch (error) {
+    toast('Could not save this draft. Browser storage may be full or unavailable.', true);
+    return false;
+  }
+  savedCards = newList;
+  cardId = card.id;
+  savedVersion = JSON.stringify(getCard());
+  updateEditor();
+  showSavedCards();
+  toast('Your draft is saved.');
+  return true;
+}
+
+function savedList(box, limit) {
+  box.innerHTML = '';
+  if (savedCards.length == 0) {
+    box.innerHTML = '<div class="empty-state"><div class="empty-illustration" aria-hidden="true"><span>♡</span></div><div class="empty-copy"><h3>Your first little gesture starts here.</h3><p>Make a card and save a draft. Your words will be waiting here.</p></div><button type="button" class="button secondary">Create a card</button></div>';
+    box.querySelector('button').onclick = function () { askToLeave(function () { openEditor(0); }); };
+    return;
+  }
+  var grid = document.createElement('div');
+  grid.className = 'saved-grid';
+  for (var i = 0; i < savedCards.length && i < limit; i++) {
+    var card = savedCards[i];
+    var item = document.createElement('article');
+    item.className = 'saved-card';
+    item.innerHTML = '<button type="button" class="saved-art"><canvas width="240" height="300" aria-hidden="true"></canvas></button><div class="saved-meta"><h3></h3><p></p><span class="saved-date"></span><button type="button" class="text-button">Edit card ↗</button></div>';
+    item.querySelector('h3').textContent = card.recipient.trim() ? 'For ' + card.recipient : 'An unfinished little thought';
+    item.querySelector('p').textContent = card.greeting || designs[card.design].occasion;
+    item.querySelector('.saved-date').textContent = 'Saved ' + new Date(card.savedAt).toLocaleDateString();
+    var buttons = item.querySelectorAll('button');
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].dataset.card = i;
+      buttons[b].onclick = function () {
+        var saved = savedCards[Number(this.dataset.card)];
+        askToLeave(function () { openEditor(saved.design, saved); });
+      };
     }
-  } catch(error){ /* Invalid recovery data never prevents opening the studio. */ }
-})();
+    buttons[0].setAttribute('aria-label', 'Edit ' + (card.recipient.trim() ? 'card for ' + card.recipient : 'unfinished card'));
+    drawCard(item.querySelector('canvas'), card);
+    grid.appendChild(item);
+  }
+  box.appendChild(grid);
+}
+
+function showSavedCards() {
+  document.getElementById('saved-count').textContent = savedCards.length;
+  document.getElementById('view-all-link').hidden = savedCards.length == 0;
+  savedList(document.getElementById('home-saved'), 3);
+  savedList(document.getElementById('all-saved'), savedCards.length);
+}
+
+// Build the filters, occasion menu, and small design buttons.
+var allOccasions = ['All occasions'];
+for (var i = 0; i < designs.length; i++) {
+  allOccasions.push(designs[i].occasion);
+  var option = document.createElement('option');
+  option.textContent = designs[i].occasion;
+  occasion.appendChild(option);
+  var choice = document.createElement('button');
+  choice.type = 'button';
+  choice.className = 'design-option';
+  choice.dataset.design = i;
+  choice.setAttribute('aria-label', designs[i].name);
+  choice.innerHTML = '<span class="design-swatch" style="--swatch: ' + designs[i].paper + '; color: ' + designs[i].ink + '" aria-hidden="true">' + ['✿', '☀', '✿', '◇', '♡', '❧'][i] + '</span>';
+  choice.onclick = function () { chooseDesign(Number(this.dataset.design)); };
+  document.getElementById('design-picker').appendChild(choice);
+}
+for (var i = 0; i < allOccasions.length; i++) {
+  var chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'filter-chip';
+  chip.textContent = allOccasions[i];
+  chip.setAttribute('aria-pressed', i == 0 ? 'true' : 'false');
+  chip.onclick = function () {
+    var chips = document.querySelectorAll('.filter-chip');
+    for (var j = 0; j < chips.length; j++) chips[j].setAttribute('aria-pressed', 'false');
+    this.setAttribute('aria-pressed', 'true');
+    showDesigns(this.textContent);
+  };
+  document.querySelector('.filter-bar').appendChild(chip);
+}
+
+occasion.onchange = function () {
+  for (var i = 0; i < designs.length; i++) {
+    if (designs[i].occasion == occasion.value) { chooseDesign(i); break; }
+  }
+};
+form.onsubmit = function (event) { event.preventDefault(); };
+form.oninput = function (event) {
+  var error = document.getElementById(event.target.id + '-error');
+  if (error && event.target.value.trim()) {
+    error.hidden = true;
+    event.target.removeAttribute('aria-invalid');
+  }
+  updateEditor();
+};
+
+var createButtons = document.querySelectorAll('[data-create]');
+for (var i = 0; i < createButtons.length; i++) {
+  createButtons[i].onclick = function () { askToLeave(function () { openEditor(0); }); };
+}
+var navLinks = document.querySelectorAll('a[href="#studio"], a[href="#saved"]');
+for (var i = 0; i < navLinks.length; i++) {
+  navLinks[i].onclick = function (event) {
+    event.preventDefault();
+    var view = this.hash.slice(1);
+    askToLeave(function () { showView(view, true); });
+  };
+}
+document.getElementById('back-button').onclick = function () { askToLeave(function () { showView('studio', true); }); };
+document.getElementById('save-button').onclick = saveCard;
+document.getElementById('save-leave').onclick = function () { if (saveCard()) leaveEditor(); };
+document.getElementById('discard-changes').onclick = leaveEditor;
+document.getElementById('keep-editing').onclick = function () { nextAction = null; dialog.close(); };
+dialog.oncancel = function () { nextAction = null; };
+
+document.getElementById('download-button').onclick = function () {
+  clearErrors();
+  var required = [recipient, greeting, sender];
+  var firstMissing = null;
+  for (var i = 0; i < required.length; i++) {
+    if (!required[i].value.trim()) {
+      var error = document.getElementById(required[i].id + '-error');
+      error.textContent = ['Who is this card for?', 'Add a greeting for your card.', 'Add your name before downloading.'][i];
+      error.hidden = false;
+      required[i].setAttribute('aria-invalid', 'true');
+      if (!firstMissing) firstMissing = required[i];
+    }
+  }
+  if (firstMissing) { firstMissing.focus(); return; }
+  drawCard(preview, getCard());
+  preview.toBlob(function (blob) {
+    if (!blob) { toast('Could not make the PNG. Please try again.', true); return; }
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = 'wishfold-' + (recipient.value.trim().replace(/[^a-z0-9_-]/gi, '-').slice(0, 60) || 'card') + '.png';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    toast('Your card is ready to keep.');
+  }, 'image/png');
+};
+
+document.addEventListener('keydown', function (event) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() == 's' && currentView == 'editor') {
+    event.preventDefault();
+    if (!dialog.open) saveCard();
+  }
+});
+window.addEventListener('beforeunload', function (event) {
+  if (currentView == 'editor' && changed) { event.preventDefault(); event.returnValue = ''; }
+});
+window.addEventListener('hashchange', function () {
+  if (location.hash == '#main-content') return;
+  var target = location.hash.slice(1);
+  if (target != 'studio' && target != 'saved' && target != 'editor') target = 'studio';
+  if (target == currentView) return;
+  // Put the editor address back while the person decides what to do.
+  if (currentView == 'editor' && changed) history.replaceState(null, '', '#editor');
+  askToLeave(function () {
+    if (target == 'editor' && savedVersion) showView('editor', true);
+    else if (target == 'editor') openEditor(0);
+    else showView(target, true);
+  });
+});
+
+try {
+  var stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
+  if (!Array.isArray(stored)) throw new Error('Invalid cards');
+  for (var i = 0; i < stored.length; i++) {
+    var card = stored[i];
+    if (!card || !Number.isInteger(card.design) || !designs[card.design]) continue;
+    if (typeof card.id != 'string' || typeof card.recipient != 'string' || typeof card.greeting != 'string' || typeof card.message != 'string' || typeof card.sender != 'string' || !Number.isFinite(Date.parse(card.savedAt))) continue;
+    savedCards.push(card);
+  }
+} catch (error) {
+  toast('Saved cards could not be loaded. Browser storage may be unavailable.', true);
+}
+showDesigns('All occasions');
+showSavedCards();
+if (location.hash == '#editor') openEditor(0);
+else showView(location.hash == '#saved' ? 'saved' : 'studio', false);
